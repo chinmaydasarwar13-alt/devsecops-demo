@@ -1,177 +1,70 @@
-# DevSecOps Demo — PageTurn Books
+# DevSecOps Demo — PageTurn Books (`hardened` branch)
 
-End-to-end DevSecOps reference project demonstrating a 7-stage CI/CD security
-pipeline around **PageTurn Books**, a Node/Express + React bookstore app deployed
-via Docker and Terraform.
+Fully remediated version of **PageTurn Books** with every seeded `[VULN-xx]`
+finding patched, modern pure-JS dependencies, security headers, container and
+Terraform hardening, automated security tests, and strict CI gates.
 
-> **Branch structure**
-> - **`main`** *(default)* — Intentionally vulnerable teaching baseline so
->   Gitleaks, SonarQube, Trivy, Checkov, and OWASP ZAP all have realistic
->   findings to catch. **Do not deploy `main` to a public host.**
-> - **`hardened`** — Fully remediated version with every `[VULN-xx]` issue
->   patched, dependencies upgraded, frontend/API auth wired up, Dockerfile &
->   Terraform locked down, and strict CI gates enabled.
+> Looking for the intentionally vulnerable baseline to test scanners against?
+> Switch to `main`: `git checkout main`.
 
-## What's in this repo
+## What's hardened on this branch
 
-```
-.
-├── app/                      # PageTurn backend — Node/Express API
-│   ├── server.js             #   API routes + serves the built frontend
-│   ├── db.js                 #   in-memory data layer (books, customers, reviews)
-│   ├── package.json
-│   ├── .gitleaks.toml        #   Gitleaks rules (extends default ruleset)
-│   └── .env.example
-├── frontend/                 # React storefront UI (Vite)
-│   ├── src/
-│   │   ├── pages/            #   Home, BookDetail, Search, Cart, Checkout, Login, Account, StoreOps
-│   │   ├── components/       #   Layout / nav / BookCover
-│   │   └── lib/              #   API client + auth + cart contexts
-│   └── package.json
-├── Dockerfile                # Multi-stage: builds frontend, serves via Express
-├── docker-compose.yml        # Run the full app via Docker Compose
-├── terraform-ec2/            # IaC for the EC2 deploy target
-├── jenkins/Jenkinsfile       # Alternative CI/CD pipeline (Jenkins)
-├── .github/workflows/        # Primary CI/CD pipeline (GitHub Actions)
-├── sonar-project.properties  # SonarQube analysis config
-├── fixes/                    # Remediation guide — per-vuln before/after + patched files
-│   ├── 01..12-*.md
-│   ├── pre-commit-hook/      #   Gitleaks git hook & pre-commit framework config
-│   └── patched-files/        #   drop-in hardened server.js, db.js, Dockerfile, etc.
-└── docs/
-    ├── FIXES.md              # Consolidated before/after reference
-    └── SETUP.md              # Tool, SonarQube, Jenkins, and GitHub Actions setup
-```
-
-## The app
-
-**PageTurn** is a small online bookstore (browse catalog, book detail, reviews,
-cart, checkout, account, and internal store ops tools). On the `main` branch,
-each seeded vulnerability lives inside an ordinary-looking feature:
-
-| Feature (in the UI) | Seeded vulnerability (`main`) |
-|---|---|
-| Book search bar | SQL injection (`[VULN-02]`) |
-| Sign-in form | SQLi auth bypass, plaintext passwords, weak JWT (`[VULN-03/04]`) |
-| Book reviews | Stored cross-site scripting / XSS (`[VULN-08]`) |
-| Account page (name/email/address/orders) | IDOR — view any customer by ID (`[VULN-07]`) |
-| Store Ops → Supplier connectivity check | Command injection (`[VULN-05]`) |
-| Store Ops → Order email preview | Server-side template injection (`[VULN-06]`) |
-| Source / Dockerfile / Terraform | Hardcoded secrets (`[VULN-01]`), container (`[VULN-D1..D5]`), open SSH SG (`[VULN-T1]`) |
-
-> The internal package/image name stays `vulnshop` (used as the Docker image
-> tag and SonarQube project key) so pipeline identifiers stay consistent.
-
-## The pipeline
-
-| Stage | Tool | Catches |
+| ID | Vulnerability on `main` | Remediation on `hardened` |
 |---|---|---|
-| 1. Secrets scan | Gitleaks | Hardcoded keys/tokens |
-| 2. SAST | SonarQube | Insecure code patterns (SQLi, XSS, command injection, etc.) |
-| 3. SCA | Trivy (`fs` scan) | Vulnerable npm dependencies |
-| 4. IaC scan | Checkov | Misconfigured Terraform |
-| 5. Container scan | Trivy (`image` scan) | CVEs in the built Docker image |
-| 6. Deploy | SSH + Docker Compose | Ships to EC2 (runs on `main` when EC2 secrets are configured) |
-| 7. DAST | OWASP ZAP (`ghcr.io/zaproxy/zaproxy:stable`) | Runtime vulnerabilities on the live app |
-
-On a fresh repository or fork without SonarQube/EC2 secrets configured yet,
-stages 2, 6, and 7 skip cleanly with a notice so stages 1, 3, 4, and 5 still
-run and upload reports. See [docs/SETUP.md](docs/SETUP.md) to enable every
-stage.
+| `[FIX-01]` | Hardcoded `JWT_SECRET` & fake AWS key | Required env var `JWT_SECRET` (min 16 chars), fail fast at startup |
+| `[FIX-02]` | SQL injection in book search | Parameterized query (`LIKE ?`) with bound parameters |
+| `[FIX-03]` | Login SQLi + plaintext passwords | Parameterized username lookup + `bcryptjs` hashing (cost 12) |
+| `[FIX-04]` | Weak JWT with no expiry | `HS256` pinned algorithm + `expiresIn: "1h"` on sign & verify |
+| `[FIX-05]` | Command injection in `/api/admin/ping` | Strict `net.isIP()` validation + shell-free `execFile()` with timeout |
+| `[FIX-06]` | SSTI in `/api/render-preview` | Fixed server-owned EJS template; UI & API accept `{ name, orderRef }` data only |
+| `[FIX-07]` | IDOR on `/api/account/:id` | `requireAuth` middleware + ownership/admin check; frontend sends `Bearer` token |
+| `[FIX-08]` | Stored XSS in book reviews | HTML tags stripped on input + plain text rendering in React (no `dangerouslySetInnerHTML`) |
+| `[FIX-09]` | Outdated/vulnerable npm dependencies | Minimal deps (`express` 5, `helmet` 9, `jsonwebtoken` 9, `bcryptjs` 3, `ejs` 7); zero native build deps; Node `--watch` instead of `nodemon` |
+| `[FIX-D1..D5]` | Unpinned root Dockerfile with baked secrets | Multi-stage `node:22-alpine`, `npm ci`, non-root `appuser`, no secrets, `HEALTHCHECK`, hardened `docker-compose.yml` |
+| `[FIX-T1]` | SSH open to `0.0.0.0/0` in Terraform | Validated `trusted_admin_cidr`, scoped egress, `ebs_optimized`, `monitoring`, IMDSv2 hop limit `1` |
 
 ## Quick start
 
-### Run locally (two terminals, with hot reload)
-
-Backend (Express API on port 3000):
 ```bash
+# Backend (port 3000)
 cd app
 cp .env.example .env
-npm install   # pure JS dependencies, no native build tools required
-npm start
+# Edit .env with a random JWT_SECRET (min 16 chars):
+#   node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
+npm ci
+npm test          # runs node --test security test suite
+set -a && source .env && set +a && npm start
 ```
 
-Frontend (Vite dev server on port 5173, proxies `/api` to the backend):
 ```bash
+# Frontend (port 5173, proxies /api -> localhost:3000)
 cd frontend
-npm install
+npm ci
+npm run build
 npm run dev
-# -> http://localhost:5173
 ```
 
-### Run as a single server (production-style)
-
-Build the frontend, then let Express serve it:
+Or via Docker Compose:
 ```bash
-cd frontend && npm install && npm run build && cd ..
-cd app && npm install && npm start
-# -> http://localhost:3000  (UI + API on one port)
-```
-
-Or use Docker Compose (performs the full multi-stage build):
-```bash
+echo "JWT_SECRET=$(node -e \"console.log(require('crypto').randomBytes(32).toString('hex'))\")" > .env
 docker compose up --build
-# -> http://localhost:3000
 ```
 
-### Try the seeded vulnerabilities (`main` branch only)
+## CI/CD pipeline
 
-```bash
-# Normal book search
-curl "http://localhost:3000/api/search?q=dune"
+`.github/workflows/devsecops-pipeline.yml` runs on `main` and `hardened`:
 
-# SQLi bypass — dumps the entire catalog through the search box
-curl -G "http://localhost:3000/api/search" --data-urlencode "q=x' OR '1'='1"
+1. Automated security tests (`app/`) & production frontend build (`frontend/`)
+2. Secrets scan (Gitleaks — blocking on `hardened`)
+3. SAST (SonarQube — skips cleanly if `SONAR_TOKEN` is unset)
+4. SCA dependency scan (Trivy `fs` — blocking on CRITICAL/HIGH on `hardened`)
+5. IaC scan (Checkov — Terraform)
+6. Container build & Trivy image scan (blocking on CRITICAL/HIGH on `hardened`)
+7. EC2 deploy & OWASP ZAP DAST (runs on push when EC2 secrets are configured)
 
-# SQLi bypass on login — authenticates without a real password
-curl -X POST http://localhost:3000/api/login -H "Content-Type: application/json" \
-  -d "{\"username\":\"admin\",\"password\":\"x' OR '1'='1\"}"
-
-# IDOR — read any customer's full account (PII + orders), unauthenticated
-curl "http://localhost:3000/api/account/2"
-
-# Stored XSS — plant a payload in a book review (visit /book/3 after posting)
-curl -X POST http://localhost:3000/api/books/3/reviews -H "Content-Type: application/json" \
-  -d '{"author":"Mallory","rating":5,"body":"<img src=x onerror=\"alert(document.cookie)\">nice"}'
-```
-
-### Deploy infrastructure
-
-```bash
-cd terraform-ec2
-cp terraform.tfvars.example terraform.tfvars
-# edit terraform.tfvars with your key pair name
-terraform init
-terraform plan
-terraform apply
-```
-
-### Run the security scans locally
-
-See [docs/SETUP.md](docs/SETUP.md) for install commands, then from the repo root:
-
-```bash
-gitleaks detect --source . --config app/.gitleaks.toml
-
-# SonarQube (requires a running server + token)
-export SONAR_TOKEN=<your-token>
-export SONAR_HOST_URL=http://localhost:9000
-sonar-scanner
-
-trivy fs .
-checkov -d terraform-ec2
-```
-
-## Remediation
-
-Every deliberate issue on `main` is tagged `[VULN-xx]` directly in source
-comments. Compare against [docs/FIXES.md](docs/FIXES.md), browse
-[fixes/](fixes/README.md), or switch to the **`hardened`** branch:
-
-```bash
-git checkout hardened
-```
+See [docs/SETUP.md](docs/SETUP.md) for local tool installation and CI secret
+configuration.
 
 ## License
 
-MIT — for educational and demonstration use. See the disclaimer above.
+MIT — for educational and demonstration use.

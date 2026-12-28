@@ -43,12 +43,12 @@ function SupplierDiagnostics() {
     <section className="card" style={{ padding: 24 }}>
       <h2 style={{ fontSize: 16, marginBottom: 4 }}>Supplier connectivity check</h2>
       <p style={{ color: "var(--ink-soft)", fontSize: 13, marginTop: 0, marginBottom: 16 }}>
-        Check whether a distributor or print-partner host is reachable.
+        Check whether a distributor IP address (IPv4 or IPv6) is reachable.
       </p>
       <form onSubmit={handleSubmit} style={{ display: "flex", gap: 10, alignItems: "flex-start" }}>
         <input
           type="text"
-          placeholder="e.g. ingram-supply.internal"
+          placeholder="e.g. 127.0.0.1"
           value={host}
           onChange={(e) => setHost(e.target.value)}
           style={{ flex: 1, padding: "10px 12px", borderRadius: 4, border: "1px solid var(--border-strong)" }}
@@ -68,9 +68,6 @@ function SupplierDiagnostics() {
 }
 
 function EmailTemplatePreview() {
-  const [template, setTemplate] = useState(
-    "Hi <%= name %>, your order <%= orderRef %> has shipped!"
-  );
   const [name, setName] = useState("Alice");
   const [orderRef, setOrderRef] = useState("PT-10442");
   const [preview, setPreview] = useState("");
@@ -83,7 +80,8 @@ function EmailTemplatePreview() {
     setError("");
     setPreview("");
     try {
-      const result = await api.renderPreview(template, { name, orderRef });
+      // Server owns the template; client supplies escaped data fields only.
+      const result = await api.renderPreview(name, orderRef);
       setPreview(result);
     } catch (err) {
       setError(err.message);
@@ -96,27 +94,17 @@ function EmailTemplatePreview() {
     <section className="card" style={{ padding: 24 }}>
       <h2 style={{ fontSize: 16, marginBottom: 4 }}>Order email preview</h2>
       <p style={{ color: "var(--ink-soft)", fontSize: 13, marginTop: 0, marginBottom: 16 }}>
-        Render a shipping-confirmation email with sample data before sending it out.
+        Preview the server-managed shipping confirmation email with sample customer data.
       </p>
       <form onSubmit={handleSubmit}>
-        <div className="field">
-          <label htmlFor="template">Template</label>
-          <textarea
-            id="template"
-            rows={3}
-            value={template}
-            onChange={(e) => setTemplate(e.target.value)}
-            style={{ resize: "vertical", fontFamily: "var(--font-mono)", fontSize: 13 }}
-          />
-        </div>
         <div style={{ display: "flex", gap: 12 }}>
           <div className="field" style={{ flex: 1 }}>
             <label htmlFor="name">Sample name</label>
-            <input id="name" value={name} onChange={(e) => setName(e.target.value)} />
+            <input id="name" value={name} onChange={(e) => setName(e.target.value)} maxLength={100} />
           </div>
           <div className="field" style={{ flex: 1 }}>
             <label htmlFor="orderRef">Sample order ref</label>
-            <input id="orderRef" value={orderRef} onChange={(e) => setOrderRef(e.target.value)} />
+            <input id="orderRef" value={orderRef} onChange={(e) => setOrderRef(e.target.value)} maxLength={40} />
           </div>
         </div>
         <button className="btn btn-primary" disabled={loading}>

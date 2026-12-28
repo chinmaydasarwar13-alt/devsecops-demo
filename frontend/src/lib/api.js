@@ -1,14 +1,13 @@
 // Thin fetch wrapper around the PageTurn Books API.
 // In dev, Vite proxies /api to the Express backend (see vite.config.js).
-// In production, the Express server serves this built frontend directly,
-// so relative /api paths work the same way without any proxy config.
+// In production, Express serves the built frontend directly on the same origin.
 
 const BASE = "/api";
 
 async function request(path, options = {}) {
   const res = await fetch(`${BASE}${path}`, {
-    headers: { "Content-Type": "application/json", ...(options.headers || {}) },
     ...options,
+    headers: { "Content-Type": "application/json", ...(options.headers || {}) },
   });
 
   const contentType = res.headers.get("content-type") || "";
@@ -16,7 +15,9 @@ async function request(path, options = {}) {
 
   if (!res.ok) {
     const message = typeof body === "string" ? body : body.error || "Request failed";
-    throw new Error(message);
+    const err = new Error(message);
+    err.status = res.status;
+    throw err;
   }
   return body;
 }
@@ -37,11 +38,14 @@ export const api = {
   login: (username, password) =>
     request("/login", { method: "POST", body: JSON.stringify({ username, password }) }),
 
-  // Account (IDOR surface — fetches any account by id)
-  getAccount: (id) => request(`/account/${id}`),
+  // Account (protected — requires Bearer JWT)
+  getAccount: (id, token) =>
+    request(`/account/${id}`, {
+      headers: token ? { Authorization: `Bearer ${token}` } : {},
+    }),
 
   // Store ops tools
   ping: (host) => request(`/admin/ping?host=${encodeURIComponent(host)}`),
-  renderPreview: (template, data) =>
-    request("/render-preview", { method: "POST", body: JSON.stringify({ template, data }) }),
+  renderPreview: (name, orderRef) =>
+    request("/render-preview", { method: "POST", body: JSON.stringify({ name, orderRef }) }),
 };

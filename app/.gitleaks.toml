@@ -1,7 +1,6 @@
-# Gitleaks configuration for the VulnShop DevSecOps pipeline demo.
-# Extends the default Gitleaks ruleset (which already covers AWS keys,
-# generic API keys, JWTs, private keys, etc.) and adds one custom rule
-# tuned to this app's seeded secret pattern.
+# Gitleaks configuration for the PageTurn DevSecOps pipeline.
+# Extends the default Gitleaks ruleset (AWS keys, generic API keys, JWTs,
+# private keys, etc.) and adds a custom rule for hardcoded JWT secrets.
 
 title = "vulnshop-gitleaks-config"
 
@@ -10,13 +9,14 @@ useDefault = true
 
 [[rules]]
 id = "vulnshop-hardcoded-jwt-secret"
-description = "Hardcoded JWT secret pattern used in VulnShop demo app"
+description = "Hardcoded JWT secret pattern"
 regex = '''JWT_SECRET\s*=\s*["']?[A-Za-z0-9_\-]{6,}["']?'''
-tags = ["secret", "jwt", "demo"]
+tags = ["secret", "jwt"]
 
 [allowlist]
-description = "Allow the documented example/template values"
+description = "Allow documented example/template values and remediation guides"
 paths = [
   '''\.env\.example$''',
-  '''docs/.*'''
+  '''docs/.*''',
+  '''fixes/.*\.md$'''
 ]

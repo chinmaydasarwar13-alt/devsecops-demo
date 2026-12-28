@@ -5,20 +5,29 @@ import { useAuth } from "../lib/auth.jsx";
 
 export default function Account() {
   const { id } = useParams();
-  const { user } = useAuth();
+  const { user, token } = useAuth();
   const [account, setAccount] = useState(null);
   const [error, setError] = useState("");
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
+    if (!token) {
+      setAccount(null);
+      setError("");
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     setError("");
     api
-      .getAccount(id)
-      .then((data) => setAccount(Object.keys(data).length ? data : null))
-      .catch((err) => setError(err.message))
+      .getAccount(id, token)
+      .then((data) => setAccount(data && Object.keys(data).length ? data : null))
+      .catch((err) => {
+        setAccount(null);
+        setError(err.message);
+      })
       .finally(() => setLoading(false));
-  }, [id]);
+  }, [id, token]);
 
   const isOwnAccount = user && String(user.id) === String(id);
 
@@ -27,10 +36,21 @@ export default function Account() {
       <div className="eyebrow" style={{ marginBottom: 6 }}>My account</div>
       <h1 style={{ fontSize: 22, marginBottom: 18 }}>Account #{id}</h1>
 
-      {loading && <div className="card" style={{ padding: 24, color: "var(--ink-faint)" }}>Loading…</div>}
-      {error && <div className="banner banner-error">{error}</div>}
+      {!token && (
+        <div className="card" style={{ padding: 24 }}>
+          <p style={{ marginTop: 0, color: "var(--ink-soft)" }}>
+            Please sign in to view your account details and order history.
+          </p>
+          <Link to="/login" className="btn btn-primary">Sign in</Link>
+        </div>
+      )}
 
-      {!loading && !error && !account && (
+      {token && loading && (
+        <div className="card" style={{ padding: 24, color: "var(--ink-faint)" }}>Loading…</div>
+      )}
+      {token && error && <div className="banner banner-error">{error}</div>}
+
+      {token && !loading && !error && !account && (
         <div className="card" style={{ padding: 24, color: "var(--ink-faint)" }}>
           No account found with that ID.
         </div>
@@ -38,10 +58,9 @@ export default function Account() {
 
       {account && (
         <>
-          {!isOwnAccount && (
+          {!isOwnAccount && user?.role === "admin" && (
             <div className="banner banner-info" style={{ marginBottom: 18 }}>
-              You're viewing another customer's account — including their address and order
-              history. A properly secured app would block this unless you're an admin.
+              Viewing customer account #{id} with administrator access.
             </div>
           )}
 

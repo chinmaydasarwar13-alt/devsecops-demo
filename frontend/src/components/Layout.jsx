@@ -83,7 +83,7 @@ export default function Layout({ children }) {
 
       <footer style={{ borderTop: "1px solid var(--border)", padding: "28px 0", marginTop: 48 }}>
         <div className="container" style={{ color: "var(--ink-faint)", fontSize: 13 }}>
-          PageTurn Books — demo storefront for CI/CD DevSecOps pipeline testing. Not a real store.
+          PageTurn Books — hardened storefront build. Not a real store.
         </div>
       </footer>
     </>

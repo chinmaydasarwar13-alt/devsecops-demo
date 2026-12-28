@@ -130,16 +130,14 @@ function Reviews({ bookId }) {
             </div>
             <div style={{ marginBottom: 8 }}><Stars n={r.rating} /></div>
             {/*
-              [VULN-08] STORED XSS — review body is rendered as raw HTML via
-              dangerouslySetInnerHTML with no sanitization. A review whose body
-              is e.g. <img src=x onerror="..."> will execute JS for every
-              visitor. SonarQube's SAST rules flag dangerouslySetInnerHTML here.
-              Fix: render {r.body} as plain text, or sanitize with DOMPurify.
+              [FIX-08] Stored XSS fixed: render the review body as a STRING
+              child. React auto-escapes <, >, & so an injected
+              <img onerror=...> shows up as harmless text instead of running.
+              We no longer render review HTML directly — that was the bug.
             */}
-            <div
-              style={{ color: "var(--ink-soft)", lineHeight: 1.55 }}
-              dangerouslySetInnerHTML={{ __html: r.body }}
-            />
+            <div style={{ color: "var(--ink-soft)", lineHeight: 1.55 }}>
+              {r.body}
+            </div>
           </div>
         ))}
         {!loading && reviews.length === 0 && (
