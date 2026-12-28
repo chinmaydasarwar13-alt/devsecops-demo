@@ -1,7 +1,8 @@
-# PageTurn Books — HARDENED Dockerfile
-# ------------------------------------
-# Fixes VULN-D1..D5: pinned minimal base, npm ci, non-root user, no baked-in
-# secrets, and a health check. Multi-stage so build tools stay out of runtime.
+# PageTurn Books — HARDENED Dockerfile (3-stage minimal runtime)
+# ---------------------------------------------------------------
+# Fixes VULN-D1..D5: pinned minimal base, npm ci, OS packages upgraded,
+# unused package managers (npm/corepack/yarn) stripped from runtime,
+# non-root user, no baked-in secrets, and a native health check.
 
 # ---------- Stage 1: build the frontend ----------
 FROM node:22-alpine AS frontend-build
@@ -11,16 +12,26 @@ RUN npm ci
 COPY frontend/ ./
 RUN npm run build
 
-# ---------- Stage 2: backend runtime ----------
+# ---------- Stage 2: install production backend deps ----------
+FROM node:22-alpine AS backend-deps
+WORKDIR /build/app
+COPY app/package*.json ./
+RUN npm ci --omit=dev
+
+# ---------- Stage 3: minimal runtime ----------
 FROM node:22-alpine
 WORKDIR /srv/app
 ENV NODE_ENV=production
 
-RUN addgroup -S appgroup && adduser -S appuser -G appgroup
+# Patch base OS packages, remove unused build/package managers (eliminates
+# bundled npm/tar/etc. CVEs from the runtime attack surface), and add appuser.
+RUN apk upgrade --no-cache \
+  && rm -rf /usr/local/lib/node_modules /opt/yarn* \
+            /usr/local/bin/npm /usr/local/bin/npx \
+            /usr/local/bin/corepack /usr/local/bin/yarn /usr/local/bin/yarnpkg \
+  && addgroup -S appgroup && adduser -S appuser -G appgroup
 
-COPY app/package*.json ./
-RUN npm ci --omit=dev && npm cache clean --force
-
+COPY --chown=appuser:appgroup --from=backend-deps /build/app/node_modules ./node_modules
 COPY --chown=appuser:appgroup app/ ./
 COPY --chown=appuser:appgroup --from=frontend-build /build/frontend/dist /srv/frontend/dist
 
