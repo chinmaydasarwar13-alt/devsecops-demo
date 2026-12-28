@@ -1,0 +1,23 @@
+# Gitleaks pre-commit configuration
+# ---------------------------------
+# Setup:
+#   pip install pre-commit
+#   cp fixes/pre-commit-hook/.pre-commit-config.yaml .
+#   pre-commit install
+#
+# Run manually against everything:
+#   pre-commit run --all-files
+
+repos:
+  - repo: https://github.com/gitleaks/gitleaks
+    rev: v8.30.1
+    hooks:
+      - id: gitleaks
+
+  - repo: https://github.com/pre-commit/pre-commit-hooks
+    rev: v6.0.0
+    hooks:
+      - id: detect-private-key
+      - id: check-added-large-files
+      - id: end-of-file-fixer
+      - id: trailing-whitespace

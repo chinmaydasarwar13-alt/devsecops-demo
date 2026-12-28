@@ -1,0 +1,171 @@
+// Jenkinsfile — declarative Jenkins version of the 7-stage DevSecOps pipeline.
+// Requires Gitleaks, Trivy, Checkov, and Docker on the Jenkins agent, plus the
+// SonarQube Scanner tool named 'SonarScanner' and a SonarQube server named
+// 'SonarQube' under Manage Jenkins -> System (see docs/SETUP.md).
+
+pipeline {
+    agent any
+
+    environment {
+        IMAGE_NAME   = "vulnshop"
+        IMAGE_TAG    = "${env.BUILD_NUMBER}"
+        EC2_HOST     = credentials('ec2-host')
+        EC2_REPO_URL = credentials('ec2-repo-url')
+        SCANNER_HOME = tool 'SonarScanner'
+    }
+
+    stages {
+
+        stage('1. Secrets Scan - Gitleaks') {
+            steps {
+                sh '''
+                    gitleaks detect \
+                      --source=. \
+                      --config=app/.gitleaks.toml \
+                      --report-format=json \
+                      --report-path=gitleaks-report.json \
+                      --exit-code=0
+                '''
+            }
+            post {
+                always {
+                    archiveArtifacts artifacts: 'gitleaks-report.json', allowEmptyArchive: true
+                }
+            }
+        }
+
+        stage('2. SAST - SonarQube') {
+            steps {
+                withSonarQubeEnv('SonarQube') {
+                    sh "${SCANNER_HOME}/bin/sonar-scanner"
+                }
+            }
+        }
+
+        stage('Quality Gate') {
+            steps {
+                // Report-only on `main`; flip abortPipeline to true once clean.
+                timeout(time: 5, unit: 'MINUTES') {
+                    waitForQualityGate abortPipeline: false
+                }
+            }
+        }
+
+        stage('3. SCA - Trivy Filesystem Scan') {
+            steps {
+                sh '''
+                    trivy fs \
+                      --severity CRITICAL,HIGH,MEDIUM \
+                      --format table \
+                      --output trivy-fs-report.txt \
+                      . || true
+                '''
+            }
+            post {
+                always {
+                    archiveArtifacts artifacts: 'trivy-fs-report.txt', allowEmptyArchive: true
+                }
+            }
+        }
+
+        stage('4. IaC Scan - Checkov') {
+            steps {
+                sh '''
+                    checkov -d terraform-ec2 \
+                      --compact \
+                      --output cli \
+                      --output-file-path console,checkov-report.txt \
+                      --soft-fail || true
+                '''
+            }
+            post {
+                always {
+                    archiveArtifacts artifacts: 'checkov-report.txt', allowEmptyArchive: true
+                }
+            }
+        }
+
+        stage('5. Build & Scan Image - Trivy') {
+            steps {
+                sh "docker build -t ${IMAGE_NAME}:${IMAGE_TAG} ."
+                sh """
+                    trivy image \
+                      --severity CRITICAL,HIGH \
+                      --format table \
+                      --output trivy-image-report.txt \
+                      ${IMAGE_NAME}:${IMAGE_TAG} || true
+                """
+            }
+            post {
+                always {
+                    archiveArtifacts artifacts: 'trivy-image-report.txt', allowEmptyArchive: true
+                }
+            }
+        }
+
+        stage('6. Deploy to EC2') {
+            steps {
+                sshagent(['ec2-ssh-key']) {
+                    // Populate known_hosts on the agent for strict host verification in production.
+                    sh '''
+                        ssh -o StrictHostKeyChecking=accept-new "ec2-user@${EC2_HOST}" \
+                          EC2_REPO_URL="$EC2_REPO_URL" bash -s <<'EOF'
+                          set -e
+                          APP_DIR=/opt/vulnshop
+                          if [ ! -d "$APP_DIR/.git" ]; then
+                            sudo mkdir -p "$APP_DIR"
+                            sudo chown "$USER":"$USER" "$APP_DIR"
+                            git clone "$EC2_REPO_URL" "$APP_DIR"
+                          fi
+                          cd "$APP_DIR"
+                          git pull origin main
+                          docker compose down || true
+                          docker compose up -d --build
+                          echo "Waiting for app to become healthy on :3000 ..."
+                          for i in $(seq 1 30); do
+                            if curl -fsS http://localhost:3000/healthz >/dev/null 2>&1; then
+                              echo "App is healthy (attempt $i)."
+                              exit 0
+                            fi
+                            sleep 2
+                          done
+                          echo "App did not become healthy within 60s after deploy."
+                          docker compose ps
+                          docker compose logs --tail=50
+                          exit 1
+EOF
+                    '''
+                }
+            }
+        }
+
+        stage('7. DAST - OWASP ZAP') {
+            steps {
+                sh '''
+                    mkdir -p "$WORKSPACE/zap-out"
+                    chmod 777 "$WORKSPACE/zap-out"
+                    docker run --rm \
+                      -v "$WORKSPACE/zap-out:/zap/wrk/:rw" \
+                      ghcr.io/zaproxy/zaproxy:stable \
+                      zap-baseline.py \
+                        -t "http://${EC2_HOST}:3000" \
+                        -a -I \
+                        -r report_html.html \
+                        -w report_md.md \
+                        -J report_json.json || true
+                '''
+            }
+            post {
+                always {
+                    archiveArtifacts artifacts: 'zap-out/*', allowEmptyArchive: true
+                }
+            }
+        }
+    }
+
+    post {
+        always {
+            echo 'Pipeline complete. Review archived scan reports in build artifacts.'
+        }
+    }
+}
